@@ -1,0 +1,207 @@
+-- SERVICES
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Camera = workspace.CurrentCamera
+
+-- UI ELEMENTS
+local MainFrame = script.Parent
+local SpeedBtn = MainFrame:WaitForChild("SpeedBtn")
+local EspBtn = MainFrame:WaitForChild("EspBtn")
+local AimBtn = MainFrame:WaitForChild("AimBtn")
+local SkinBtn = MainFrame:WaitForChild("SkinBtn")
+
+-- STATES (Açık/Kapalı Durumları)
+local menuOpen = true
+local speedActive = false
+local espActive = false
+local aimbotActive = false
+
+-- FOV SETTINGS (Aimbot Görüş Alanı)
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+FOVCircle.Radius = 150
+FOVCircle.Color = Color3.fromRGB(0, 255, 255)
+FOVCircle.Thickness = 2
+FOVCircle.Filled = false
+FOVCircle.Visible = false
+
+---------------------------------------------------------
+-- 1. SMOOTH MENÜ ANIMASYONLARI
+---------------------------------------------------------
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.M then
+		menuOpen = not menuOpen
+		local tween = TweenService:Create(MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, menuOpen and 300 or 0, 0, menuOpen and 400 or 0)})
+		tween:Play()
+		FOVCircle.Visible = (menuOpen and aimbotActive)
+	end
+end)
+
+local function applyButtonEffects(button)
+	local originalColor = button.BackgroundColor3
+	button.MouseEnter:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.2), {BackgroundColor3 = originalColor:Lerp(Color3.fromRGB(255,255,255), 0.2)}):Play()
+	end)
+	button.MouseLeave:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.2), {BackgroundColor3 = originalColor}):Play()
+	end)
+end
+
+applyButtonEffects(SpeedBtn)
+applyButtonEffects(EspBtn)
+applyButtonEffects(AimBtn)
+applyButtonEffects(SkinBtn)
+
+---------------------------------------------------------
+-- 2. HIZ (WALKSPEED) MODÜLÜ
+---------------------------------------------------------
+SpeedBtn.MouseButton1Click:Connect(function()
+	speedActive = not speedActive
+	local character = LocalPlayer.Character
+	if character and character:FindFirstChildOfClass("Humanoid") then
+		character:FindFirstChildOfClass("Humanoid").WalkSpeed = speedActive and 120 or 16
+		SpeedBtn.BackgroundColor3 = speedActive and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(44, 62, 80)
+	end
+end)
+
+---------------------------------------------------------
+-- 3. ESTETİK ESP (WALLHACK) MODÜLÜ
+---------------------------------------------------------
+local function refreshESP()
+	for _, p in pairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character then
+			local hl = p.Character:FindFirstChild("StresESP")
+			if espActive then
+				if not hl then
+					hl = Instance.new("Highlight")
+					hl.Name = "StresESP"
+					hl.Parent = p.Character
+				end
+				hl.Adornee = p.Character
+				hl.FillColor = Color3.fromRGB(231, 76, 60)
+				hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			else
+				if hl then hl:Destroy() end
+			end
+		end
+	end
+end
+
+EspBtn.MouseButton1Click:Connect(function()
+	espActive = not espActive
+	EspBtn.BackgroundColor3 = espActive and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(44, 62, 80)
+	refreshESP()
+end)
+
+---------------------------------------------------------
+-- 4. AIMBOT MODÜLÜ
+---------------------------------------------------------
+local function getClosestPlayerInFOV()
+	local closestPlayer = nil
+	local shortestDistance = FOVCircle.Radius
+
+	for _, p in pairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChildOfClass("Humanoid").Health > 0 then
+			local pos, onScreen = Camera:WorldToViewportPoint(p.Character.HumanoidRootPart.Position)
+			if onScreen then
+				local distance = (Vector2.new(pos.X, pos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+				if distance < shortestDistance then
+					shortestDistance = distance
+					closestPlayer = p
+				end
+			end
+		end
+	end
+	return closestPlayer
+end
+
+AimBtn.MouseButton1Click:Connect(function()
+	aimbotActive = not aimbotActive
+	FOVCircle.Visible = aimbotActive
+	AimBtn.BackgroundColor3 = aimbotActive and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(44, 62, 80)
+end)
+
+RunService.RenderStepped:Connect(function()
+	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+	if aimbotActive and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		local targetPlayer = getClosestPlayerInFOV()
+		if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("Head") then
+			Camera.CFrame = CFrame.new(Camera.CFrame.Position, targetPlayer.Character.Head.Position)
+		end
+	end
+end)
+
+---------------------------------------------------------
+-- 5. KATEGORİLİ ALGILAYICI SKIN CHANGER MODÜLÜ
+---------------------------------------------------------
+-- ReplicatedStorage altındaki klasör yapısını kontrol eder
+local SkinsFolder = ReplicatedStorage:FindFirstChild("Skins")
+
+local function applySkin(skinObj, targetTool)
+	if targetTool and targetTool:FindFirstChild("Handle") then
+		targetTool.Handle:ClearAllChildren() -- Eski tasarımı sıfırla
+		local clone = skinObj:Clone()
+		clone.Name = "SkinMesh"
+		clone.Parent = targetTool.Handle
+		return true
+	end
+	return false
+end
+
+SkinBtn.MouseButton1Click:Connect(function()
+	if not SkinsFolder then
+		SkinBtn.Text = "HATA: 'Skins' Klasörü Yok!"
+		return
+	end
+
+	local character = LocalPlayer.Character
+	local currentTool = character and character:FindFirstChildOfClass("Tool")
+
+	if not currentTool then
+		SkinBtn.Text = "Elinize Bir Eşya Alın!"
+		task.wait(1.5)
+		SkinBtn.Text = "Skin Changer"
+		return
+	end
+
+	-- Oyunun içindeki kategorileri ve skinleri tara (Dinamik Algılama)
+	print("--- ALGILANAN SKIN KATEGORİLERİ ---")
+	local successfullyApplied = false
+
+	for _, categoryFolder in pairs(SkinsFolder:GetChildren()) do
+		if categoryFolder:IsA("Folder") then
+			print("Kategori: [" .. categoryFolder.Name .. "]")
+			
+			-- Elimizdeki eşyaya uygun kategoriyi eşleştirelim (Örn: Elimizde "Pistol" varsa "Silahlar" kategorisine baksın)
+			for _, skin in pairs(categoryFolder:GetChildren()) do
+				print("--> Bulunan Skin: " .. skin.Name)
+				
+				-- Örnek amaçlı: Kategorideki İLK skini otomatik uygular.
+				-- Gerçek bir UI'da her kategori için ayrı alt butonlar açtırabilirsin.
+				if not successfullyApplied then
+					local success = applySkin(skin, currentTool)
+					if success then
+						SkinBtn.Text = categoryFolder.Name .. " -> " .. skin.Name
+						successfullyApplied = true
+					end
+				end
+			end
+		end
+	end
+
+	if successfullyApplied then
+		task.wait(2)
+		SkinBtn.Text = "Skin Değiştirici"
+	else
+		SkinBtn.Text = "Uygun Skin Bulunamadı!"
+	end
+end)
